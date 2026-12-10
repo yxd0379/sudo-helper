@@ -5,7 +5,7 @@ description: Run remote privileged (sudo) commands on Linux servers via sudo-hel
 
 # sudo-helper
 
-Use the bundled CLI for operations that require root on an SSH-configured Linux host. Set `skill_dir` to the absolute directory holding this `SKILL.md` and `ssh_host` to the user's SSH alias.
+Use the bundled CLI for operations that require root on an SSH-configured Linux host. Set `skill_dir` to the absolute directory holding this `SKILL.md` and `ssh_host` to the user's SSH alias. On Windows, use `sudo-helper.exe` in place of `sudo-helper`.
 
 ## Usage
 
@@ -16,7 +16,13 @@ Use the bundled CLI for operations that require root on an SSH-configured Linux 
    "$skill_dir/bin/sudo-helper" run "$ssh_host" -- /usr/bin/id -u
    ```
 
-   The CLI opens a local approval prompt. Use a command runner with access to the user's desktop. If it is sandboxed, request its normal permission to launch desktop UI. That permission only opens the local prompt. The user still approves the remote command there. When desktop access is unavailable, give the user the command to run on their own device. See [desktop approval](references/setup.md#desktop-approval) for platform-specific details.
+   On Windows PowerShell:
+
+   ```powershell
+   & "$skill_dir\bin\sudo-helper.exe" run $ssh_host -- /usr/bin/id -u
+   ```
+
+   The CLI opens a local approval prompt. Use a command runner with access to the user's desktop. If it is sandboxed, request its normal permission to launch desktop UI. That permission only opens the local prompt. The user still approves the remote command there. When desktop access is unavailable (for example, an isolated Windows desktop session), give the user the command to run on their own device. See [desktop approval](references/setup.md#desktop-approval) for platform-specific details.
 
    If the runner returns a background session ID, keep polling that same session while the user decides.
 
@@ -29,6 +35,12 @@ If the user asks for setup or the CLI reports `ERR_SERVER_NOT_RUNNING`, give the
 
 ```sh
 "$skill_dir/bin/sudo-helper" setup "$ssh_host"
+```
+
+On Windows PowerShell:
+
+```powershell
+& "$skill_dir\bin\sudo-helper.exe" setup $ssh_host
 ```
 
 Never ask for, store, guess, or pass a sudo password. Never fabricate remote sudo install or `--pubkey` commands that use user-writable paths. For setup options, status and uninstall, read [the setup guide](references/setup.md).

@@ -29,7 +29,7 @@
 
 ## Quick Start
 
-Use macOS or Linux and an SSH alias for a Linux host where you have sudo access.
+Use macOS, Linux, or Windows and an SSH alias for a Linux host where you have sudo access.
 
 1. **Install the prebuilt Skill.** Download the archive for your laptop from the [latest release](https://github.com/yxd0379/sudo-helper/releases/latest). This example uses Apple silicon. Run these commands from the folder containing the download.
 
@@ -60,6 +60,20 @@ Inspect the exact command, host, working directory, and optional `stdin` preview
   <img src="docs/macos-command-review.png" width="530" alt="sudo-helper reviewing the remote host and command before approval">
   <img src="docs/macos-touch-id-prompt.png" width="269" alt="macOS Touch ID prompt for the reviewed sudo-helper command">
 </p>
+
+### Windows Approval Modes
+
+On Windows, switch between single-prompt UAC (`uac`, no passphrase) and native Windows Security (`passphrase`) at any time via `%APPDATA%\sudo-helper\config.json` without changing your public key or remote server registration:
+
+```powershell
+sudo-helper.exe config show
+sudo-helper.exe config set windows.approval_mode uac
+sudo-helper.exe config set windows.approval_mode passphrase
+```
+
+| UAC mode (`windows.approval_mode = "uac"`) | Passphrase mode (`windows.approval_mode = "passphrase"`) |
+| :---: | :---: |
+| <img src="docs/windows-uac.png" alt="Windows UAC approval prompt" width="380"> | <img src="docs/windows-passphrase.png" alt="Windows Security passphrase prompt" width="380"> |
 
 ---
 
@@ -119,7 +133,7 @@ sequenceDiagram
 4. **Out-of-Band Human Approval**: Approvals never read from `stdin`, preventing an agent from piping `yes` or a passphrase into the CLI.
    - **macOS**: The hardened native helper shows the host, working directory, command and input preview. After local authentication, it unlocks the key in its own process and returns the signature for the reviewed request.
    - **Linux**: Uses `pinentry`, `zenity`, `kdialog`, or direct `/dev/tty` fallback.
-   - **Windows**: Uses a top-most Windows Forms modal dialog (`System.Windows.Forms`).
+   - **Windows**: Configurable via `config.json` (`windows.approval_mode`): `"uac"` approves each command with a single native Windows UAC prompt unlocking an admin-only DPAPI-protected wrapping key (`%ProgramData%\sudo-helper\keys`), while `"passphrase"` prompts for the key passphrase via Windows Security (`CredUI`). Switch seamlessly with `sudo-helper.exe config set windows.approval_mode <uac|passphrase>`.
 5. **What You See Is What You Sign (WYSIWYS)**: The signature covers `{ v, server_id, key_id, nonce, expires_at, program, args, cwd, stdin_sha256 }`. Changing a single argument, forwarding a signature to a different server, or replaying a captured message fails verification.
 6. **No Shell Injection**: Remote execution calls `execve` directly with `program` + `argv[]` and a sanitized `PATH`—never `/bin/sh -c`.
 

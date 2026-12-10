@@ -31,6 +31,14 @@ func NewPlatformSigner() Signer {
 
 // SetupPlatformKeySecret provisions a new wrapping secret for a new local key.
 func SetupPlatformKeySecret(keyID string) (string, error) {
+	return SetupKeySecret(keyID, false)
+}
+
+// SetupKeySecret provisions a Keychain wrapping secret on macOS.
+func SetupKeySecret(keyID string, usePassphrase bool) (string, error) {
+	if usePassphrase {
+		return "", errors.New("--passphrase is not supported on macOS; keys are protected by Keychain and Touch ID")
+	}
 	helper, err := findTouchIDHelper()
 	if err != nil {
 		return "", err

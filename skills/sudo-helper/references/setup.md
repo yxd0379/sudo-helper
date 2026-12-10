@@ -13,6 +13,12 @@ Use your agent's configured Skill directory in place of `~/.agents/skills/` when
 
 For a source checkout, run `make build-skill && make install-skill`. Building requires Go 1.24 or later. On macOS it also requires the Xcode command-line tools. To build a release archive for the local platform, run `make package-skill`.
 
+On Windows, build `sudo-helper.exe` and the Linux server binaries (`CGO_ENABLED=0`), then install the Skill with PowerShell:
+
+```powershell
+.\scripts\install-skill.ps1
+```
+
 ## Install and start the remote server
 
 Set `skill_dir` to the absolute installed Skill folder and `ssh_host` to the target SSH alias. Give the user this command with both values substituted so they can paste it into their local terminal.
@@ -30,6 +36,21 @@ Run `sudo-helper setup --help` with the installed CLI for options such as `--ttl
 ## Desktop approval
 
 The CLI launches its approval helper on the machine running the client. On macOS, the helper shows the request in an AppKit window, then asks for Touch ID or macOS owner authentication. The Keychain may prompt for access to `com.sudohelper.keywrap` the first time a particular helper build uses it. Choosing Always Allow authorizes that Keychain access. Each remote command still requires its own approval. Command runners that are sandboxed or headless may need their standard graphical access permission. From an interactive terminal on the laptop, run the command normally.
+
+On Windows, local approval mode is stored in `%APPDATA%\sudo-helper\config.json` (`windows.approval_mode`):
+
+- `"uac"` (default for new keys): each approval triggers a single native Windows UAC (`runas`) prompt whose command line includes a digest-bound command preview, unlocking the admin-only DPAPI wrapping key stored under `%ProgramData%\sudo-helper\keys` with no passphrase required. Run from a standard (non-elevated) terminal so Windows presents the UAC consent screen; if the shell is already elevated, the CLI falls back to an explicit confirmation dialog so commands are never approved silently.
+- `"passphrase"`: each approval opens the native Windows Security (`CredUI`) dialog showing the command review and prompting for the key passphrase.
+
+Inspect or switch modes at any time without changing the ECDSA public key or remote server registration:
+
+```powershell
+sudo-helper.exe config show
+sudo-helper.exe config set windows.approval_mode uac
+sudo-helper.exe config set windows.approval_mode passphrase
+```
+
+If a Windows agent runner executes inside an isolated desktop session where local windows cannot reach the user's interactive desktop, run the CLI directly from your own terminal.
 
 In managed Codex on macOS, use `exec_command` with `sandbox_permissions: "require_escalated"` for the `run` call when available. Explain that this is for the local review window and Touch ID. Keep the same background command session while the user responds. If the runner cannot open a desktop window, let the user invoke the CLI from their own terminal.
 

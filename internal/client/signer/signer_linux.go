@@ -21,6 +21,11 @@ func NewPlatformSigner() Signer {
 
 // SetupPlatformKeySecret prompts for a passphrase via /dev/tty or pinentry on Linux.
 func SetupPlatformKeySecret(keyID string) (string, error) {
+	return SetupKeySecret(keyID, true)
+}
+
+// SetupKeySecret prompts for a passphrase on Linux.
+func SetupKeySecret(keyID string, _ bool) (string, error) {
 	req := ApprovalRequest{
 		Host:     "local-setup",
 		ServerID: "new-key",

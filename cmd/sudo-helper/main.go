@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,6 +29,10 @@ func main() {
 	switch sub {
 	case "keygen":
 		cmdKeygen(args)
+	case "config":
+		cmdConfig(args)
+	case signer.WinUACSignSubcommand, signer.WinUACStoreSubcommand, signer.WinUACUnwrapSubcommand:
+		os.Exit(signer.RunWindowsUACHelper(sub, args))
 	case "pubkey":
 		cmdPubkey(args)
 	case "init-command":
@@ -53,6 +58,7 @@ func usage() {
 Subcommands:
   keygen         Generate an encrypted ECDSA P-256 signing keypair
   pubkey         Print the base64 public key for a key ID
+  config         Show or update local client configuration
   setup          Ensure a server is installed, paired and running
   init-command   Print a deployment command using an existing local key
   run            Request signed privileged execution on a remote host
@@ -63,15 +69,69 @@ func cmdKeygen(args []string) {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	keyID := fs.String("key-id", "default", "Key identifier")
 	force := fs.Bool("force", false, "Overwrite existing key")
+	passphrase := fs.Bool("passphrase", false, "Use a passphrase instead of Windows UAC + DPAPI")
 	_ = fs.Parse(args)
 
-	if err := generateKey(*keyID, *force); err != nil {
+	if err := generateKey(*keyID, *force, *passphrase); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func generateKey(keyID string, force bool) error {
+func cmdConfig(args []string) {
+	action := "show"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action = args[0]
+		args = args[1:]
+	}
+	switch action {
+	case "show":
+		fs := flag.NewFlagSet("config show", flag.ExitOnError)
+		keyID := fs.String("key-id", "default", "Key identifier")
+		_ = fs.Parse(args)
+
+		path, err := signer.ClientConfigPath()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config failed: %v\n", err)
+			os.Exit(1)
+		}
+		configured, effective, err := signer.WindowsApprovalStatus(*keyID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config failed: %v\n", err)
+			os.Exit(1)
+		}
+		if configured == "" {
+			configured = "(unset)"
+		}
+		fmt.Printf("config_path:           %s\n", path)
+		fmt.Printf("windows.approval_mode: %s (effective for key %q: %s)\n", configured, *keyID, effective)
+	case "set":
+		fs := flag.NewFlagSet("config set", flag.ExitOnError)
+		keyID := fs.String("key-id", "default", "Key identifier to migrate when switching modes")
+		_ = fs.Parse(args)
+		if fs.NArg() != 2 {
+			fmt.Fprintln(os.Stderr, "Usage: sudo-helper config set [--key-id default] windows.approval_mode <uac|passphrase>")
+			os.Exit(2)
+		}
+		setting, value := fs.Arg(0), fs.Arg(1)
+		if setting != "windows.approval_mode" {
+			fmt.Fprintf(os.Stderr, "unknown config key %q (supported: windows.approval_mode)\n", setting)
+			os.Exit(2)
+		}
+		if err := signer.ConfigureWindowsApprovalMode(value, *keyID); err != nil {
+			fmt.Fprintf(os.Stderr, "config set failed: %v\n", err)
+			os.Exit(1)
+		}
+		normalized, _ := signer.ValidateWindowsApprovalMode(value)
+		path, _ := signer.ClientConfigPath()
+		fmt.Printf("Updated windows.approval_mode=%s (key_id=%s)\nSaved to: %s\n", normalized, *keyID, path)
+	default:
+		fmt.Fprintln(os.Stderr, "Usage: sudo-helper config <show|set> [flags] [key value]")
+		os.Exit(2)
+	}
+}
+
+func generateKey(keyID string, force, usePassphrase bool) error {
 	path, err := signer.KeyPath(keyID)
 	if err != nil {
 		return fmt.Errorf("resolve key path: %w", err)
@@ -94,7 +154,7 @@ func generateKey(keyID string, force bool) error {
 		}
 	}
 
-	secret, err := signer.SetupPlatformKeySecret(keyID)
+	secret, err := signer.SetupKeySecret(keyID, usePassphrase)
 	if err != nil {
 		return fmt.Errorf("setup secret failed: %w", err)
 	}
@@ -218,7 +278,7 @@ func setup(ctx context.Context, host, keyID string, ttl time.Duration) error {
 		return binErr
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		if err := generateKey(keyID, false); err != nil {
+		if err := generateKey(keyID, false, false); err != nil {
 			return err
 		}
 		pub, err = s.PublicKeyB64(keyID)
@@ -342,10 +402,21 @@ func printSetupHint(err error, host, remoteBin, keyID string) {
 	if err != nil {
 		executable = "sudo-helper"
 	}
+	fmt.Fprintln(os.Stderr, "Ask the human operator to run this in their local terminal:")
+	if runtime.GOOS == "windows" {
+		psQuote := func(value string) string {
+			return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+		}
+		fmt.Fprintf(os.Stderr, "  & %s setup ", psQuote(executable))
+		if keyID != "default" {
+			fmt.Fprintf(os.Stderr, "--key-id %s ", psQuote(keyID))
+		}
+		fmt.Fprintf(os.Stderr, "-- %s\n", psQuote(host))
+		return
+	}
 	quote := func(value string) string {
 		return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 	}
-	fmt.Fprintln(os.Stderr, "Ask the human operator to run this in their local terminal:")
 	fmt.Fprintf(os.Stderr, "  %s setup ", quote(executable))
 	if keyID != "default" {
 		fmt.Fprintf(os.Stderr, "--key-id %s ", quote(keyID))
