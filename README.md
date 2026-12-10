@@ -12,7 +12,7 @@
 
 `sudo-helper` lets AI coding agents (Claude Code, Codex, Antigravity, etc.) request privileged commands on remote Linux servers over SSH. Every execution requires out-of-band human review and cryptographic approval on your own device before the remote server runs anything.
 
-[Architecture](#architecture) · [Quick Start](#quick-start) · [Protocol](#protocol--execution-sequence) · [Security](#how-security-guarantees-work) · [Setup Guide](skills/sudo-helper/references/setup.md)
+[Architecture](#architecture) · [Quick Start](#quick-start) · [Protocol](#protocol--execution-sequence) · [Security](#how-security-guarantees-work) · [Setup Guide](skills/sudo-helper/references/setup.md) · [Windows 中文指南](docs/windows-guide.md)
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## Quick Start
 
-Use macOS or Linux and an SSH alias for a Linux host where you have sudo access.
+Use macOS, Linux, or Windows and an SSH alias for a Linux host where you have sudo access.
 
 1. **Install the prebuilt Skill.** Download the archive for your laptop from the [latest release](https://github.com/yxd0379/sudo-helper/releases/latest). This example uses Apple silicon. Run these commands from the folder containing the download.
 
@@ -59,6 +59,26 @@ Inspect the exact command, host, working directory, and optional `stdin` preview
 <p>
   <img src="docs/macos-command-review.png" width="530" alt="sudo-helper reviewing the remote host and command before approval">
   <img src="docs/macos-touch-id-prompt.png" width="269" alt="macOS Touch ID prompt for the reviewed sudo-helper command">
+</p>
+
+### Windows Approval Modes
+
+On Windows, `sudo-helper.exe` is a zero-dependency native binary (`CGO_ENABLED=0`) offering two configurable modes in `%APPDATA%\sudo-helper\config.json` (`windows.approval_mode`) — switchable at any time without changing your ECDSA public key or remote server registration ([中文详细教程与原理解析](docs/windows-guide.md)):
+
+| Mode | Experience | Security Boundary |
+| :--- | :--- | :--- |
+| **`uac`** *(default)* | **No passphrase** — a single native Windows UAC prompt per command | Wrapping key is DPAPI-encrypted under `%ProgramData%\sudo-helper\keys` with an admin-only DACL; non-elevated agents cannot read it without UAC |
+| **`passphrase`** | **Passphrase required** — native Windows Security (`CredUI`) dialog with full command & `stdin` preview | Stronger defense: no auto-unwrapped key on disk; private key only unlocks with your passphrase (PBKDF2 + AES-256-GCM) |
+
+```powershell
+sudo-helper.exe config show
+sudo-helper.exe config set windows.approval_mode uac         # no passphrase, single UAC prompt
+sudo-helper.exe config set windows.approval_mode passphrase  # passphrase required, higher security
+```
+
+<p>
+  <img src="docs/windows-uac.png" width="380" alt="Windows UAC approval prompt (no passphrase mode)">
+  <img src="docs/windows-passphrase.png" width="380" alt="Windows Security CredUI prompt (passphrase mode)">
 </p>
 
 ---
@@ -119,7 +139,7 @@ sequenceDiagram
 4. **Out-of-Band Human Approval**: Approvals never read from `stdin`, preventing an agent from piping `yes` or a passphrase into the CLI.
    - **macOS**: The hardened native helper shows the host, working directory, command and input preview. After local authentication, it unlocks the key in its own process and returns the signature for the reviewed request.
    - **Linux**: Uses `pinentry`, `zenity`, `kdialog`, or direct `/dev/tty` fallback.
-   - **Windows**: Uses a top-most Windows Forms modal dialog (`System.Windows.Forms`).
+   - **Windows**: Configurable via `config.json` (`windows.approval_mode`): `"uac"` approves each command with a single native Windows UAC prompt unlocking an admin-only DPAPI-protected wrapping key (`%ProgramData%\sudo-helper\keys`), while `"passphrase"` prompts for the key passphrase via Windows Security (`CredUI`). Switch seamlessly with `sudo-helper.exe config set windows.approval_mode <uac|passphrase>`.
 5. **What You See Is What You Sign (WYSIWYS)**: The signature covers `{ v, server_id, key_id, nonce, expires_at, program, args, cwd, stdin_sha256 }`. Changing a single argument, forwarding a signature to a different server, or replaying a captured message fails verification.
 6. **No Shell Injection**: Remote execution calls `execve` directly with `program` + `argv[]` and a sanitized `PATH`—never `/bin/sh -c`.
 
