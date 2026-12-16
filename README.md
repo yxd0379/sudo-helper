@@ -46,7 +46,7 @@ Use macOS or Linux and an SSH alias for a Linux host where you have sudo access.
    "$HOME/.agents/skills/sudo-helper/bin/sudo-helper" setup my-server
    ```
 
-   One command installs or repairs the server, starts a stopped server, or reports that it is already running. If the remote `sudo` prompt appears, enter the server password in this terminal. Run the same command after a reboot or when the session expires.
+   One command installs, upgrades, or repairs the server, starts a stopped server, or reports that it is already running. If the remote `sudo` prompt appears, enter the server password in this terminal. Run the same command after a reboot, after updating the local Skill, or when the session expires. [Upgrading and troubleshooting](skills/sudo-helper/references/setup.md#upgrade-and-release-deployment)
 
 ## Usage
 
@@ -133,10 +133,11 @@ sudo-helper/
 ├── go.mod                          # Zero external dependencies (Go stdlib only)
 ├── pkg/
 │   ├── protocol/                   # NDJSON messages & canonical signing payload
-│   └── crypto/                     # ECDSA P-256 sign/verify & PBKDF2+AES-GCM keystore
+│   ├── crypto/                     # ECDSA P-256 sign/verify & PBKDF2+AES-GCM keystore
+│   └── version/                    # Build-time version metadata
 ├── cmd/
-│   ├── sudo-helper-server/         # Linux server CLI (install/up/connect/status/down/uninstall)
-│   └── sudo-helper/                # Cross-platform client CLI (setup/init-command/run/status)
+│   ├── sudo-helper-server/         # Linux server CLI (install/up/connect/status/down/uninstall/version)
+│   └── sudo-helper/                # Cross-platform client CLI (setup/init-command/run/status/version)
 ├── internal/
 │   ├── server/                     # Config, manifest, daemon, nonce pool, policy, execve, audit
 │   └── client/                     # SSH bridge, bootstrap generator, OS out-of-band signers

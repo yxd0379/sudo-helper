@@ -137,7 +137,7 @@ func installFiles(options InstallOptions) (*Config, *Manifest, error) {
 	}
 	installationLock, err := lockInstallation(options.InstallRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("acquire installation lock before replacing files: %w", err)
+		return nil, nil, formatLockError("acquire installation lock before replacing files", options.InstallRoot, err)
 	}
 	defer installationLock.Close()
 
@@ -229,6 +229,9 @@ func installConfiguration(options InstallOptions, existing *Config) (*Config, er
 		Policy:      PolicyConfig{Mode: options.PolicyMode},
 	}
 	if existing != nil {
+		if existing.ServerID != "" {
+			configuration.ServerID = existing.ServerID
+		}
 		for keyID, registeredKey := range existing.Clients {
 			configuration.Clients[keyID] = registeredKey
 		}
@@ -275,7 +278,7 @@ func Uninstall(installRoot string, keepLogs bool) error {
 	}
 	lock, err := lockInstallation(installRoot)
 	if err != nil {
-		return fmt.Errorf("lock installation for uninstall: %w", err)
+		return formatLockError("lock installation for uninstall", installRoot, err)
 	}
 	defer lock.Close()
 
@@ -372,7 +375,7 @@ func removeRuntimeFiles(dir string) error {
 	}
 	lock, err := lockInstallation(dir)
 	if err != nil {
-		return fmt.Errorf("lock runtime directory for cleanup: %w", err)
+		return formatLockError("lock runtime directory for cleanup", dir, err)
 	}
 	defer lock.Close()
 	for _, name := range []string{"server.sock", "server.pid"} {

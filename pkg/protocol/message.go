@@ -104,6 +104,7 @@ type StatusReq struct {
 // StatusResp reports running server metadata and remaining TTL.
 type StatusResp struct {
 	Type       string `json:"type"`
+	Version    string `json:"version,omitempty"`
 	ServerID   string `json:"server_id"`
 	PID        int    `json:"pid"`
 	StartedAt  int64  `json:"started_at"`

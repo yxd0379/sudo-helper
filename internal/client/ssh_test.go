@@ -52,6 +52,7 @@ func TestDecodeStatusResponseHandlesErrors(t *testing.T) {
 
 	okLine, _ := json.Marshal(protocol.StatusResp{
 		Type:     protocol.TypeStatusResp,
+		Version:  "v0.1.1",
 		ServerID: "node-1",
 		PID:      4242,
 	})
@@ -59,7 +60,7 @@ func TestDecodeStatusResponseHandlesErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decodeStatusResponse valid status: %v", err)
 	}
-	if resp.ServerID != "node-1" || resp.PID != 4242 {
+	if resp.Version != "v0.1.1" || resp.ServerID != "node-1" || resp.PID != 4242 {
 		t.Fatalf("unexpected decoded status: %+v", resp)
 	}
 }

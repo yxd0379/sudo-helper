@@ -21,6 +21,7 @@ import (
 
 	"github.com/yxd0379/sudo-helper/pkg/crypto"
 	"github.com/yxd0379/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/pkg/version"
 )
 
 const challengeReadTimeout = 70 * time.Second
@@ -83,6 +84,7 @@ func (h *Handler) ServeConn(ctx context.Context, conn net.Conn) {
 		}
 		_ = writer.Write(protocol.StatusResp{
 			Type:       protocol.TypeStatusResp,
+			Version:    version.Current(),
 			ServerID:   h.Config.ServerID,
 			PID:        os.Getpid(),
 			StartedAt:  h.StartedAt,
@@ -276,6 +278,13 @@ func lockInstallation(installRoot string) (*os.File, error) {
 	return dir, nil
 }
 
+func formatLockError(action, path string, err error) error {
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return fmt.Errorf("%s (%s): %w (lock still held by another process; inspect with: sudo lsof %s)", action, path, err, path)
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
+
 // The parent directory persists across uninstall and reinstall. Locking it
 // serializes lifecycle operations even before an installation directory exists.
 func lockLifecycle(installRoot string) (*os.File, error) {
@@ -290,7 +299,7 @@ func lockLifecycle(installRoot string) (*os.File, error) {
 			return lock, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) || !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("lock server lifecycle: %w", err)
+			return nil, formatLockError("lock server lifecycle", parent, err)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -334,7 +343,7 @@ func startDaemon(installRoot string, ttl, idle time.Duration) (string, error) {
 			break
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
-			return "", fmt.Errorf("wait for daemon startup lock: %w", err)
+			return "", formatLockError("wait for daemon startup lock", installRoot, err)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -397,10 +406,20 @@ func startDaemon(installRoot string, ttl, idle time.Duration) (string, error) {
 	return "", errors.New("daemon exited before reporting ready")
 }
 
+func wrapInheritedFD(fd uintptr, name string) *os.File {
+	// Descriptors passed via ProcAttr.Files clear FD_CLOEXEC; re-enable it so
+	// commands spawned by Execute never inherit daemon pipes or locks.
+	syscall.CloseOnExec(int(fd))
+	return os.NewFile(fd, name)
+}
+
 // RunDaemon executes the background Unix socket server until TTL, idle timeout, or signal.
 func RunDaemon(installRoot string, ttl, idle time.Duration) error {
+	syscall.CloseOnExec(3)
+	syscall.CloseOnExec(4)
+
 	reportReady := func(msg string) {
-		f := os.NewFile(3, "ready-pipe")
+		f := wrapInheritedFD(3, "ready-pipe")
 		if f != nil {
 			_, _ = f.WriteString(msg + "\n")
 			_ = f.Close()
@@ -414,7 +433,7 @@ func RunDaemon(installRoot string, ttl, idle time.Duration) error {
 	if installRoot == "" {
 		installRoot = DefaultInstallRoot
 	}
-	lock := os.NewFile(4, "daemon-lock")
+	lock := wrapInheritedFD(4, "daemon-lock")
 	if lock == nil {
 		err := errors.New("missing daemon startup lock")
 		reportReady("ERR " + err.Error())

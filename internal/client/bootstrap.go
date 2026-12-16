@@ -24,6 +24,7 @@ type InitCommandOptions struct {
 	KeyID         string
 	PublicKeyB64  string
 	TTL           string
+	Upgrade       bool
 	ensure        bool
 }
 
@@ -134,7 +135,7 @@ printf '%%s  %%s\n' %s "$staging_dir/server" | sha256sum -c -
 
 // Deploy uploads the selected server and hands the sudo prompt directly to the operator's terminal.
 func Deploy(ctx context.Context, opts InitCommandOptions) error {
-	opts.ensure = true
+	opts.ensure = !opts.Upgrade
 	deploy, err := prepareInitDeployment(opts)
 	if err != nil {
 		return err
@@ -158,10 +159,12 @@ func Deploy(ctx context.Context, opts InitCommandOptions) error {
 
 // Installation describes the remote server without making privileged changes.
 type Installation struct {
-	Platform  string
-	Installed bool
-	Running   bool
-	Clients   map[string]installedClient
+	Platform      string
+	Installed     bool
+	Running       bool
+	ServerVersion string
+	ServerSHA256  string
+	Clients       map[string]installedClient
 }
 
 type installedClient struct {
@@ -189,6 +192,14 @@ elif [ -e "$bin" ] || [ -e "$config" ] || [ -e "$manifest" ]; then
 else
     printf 'sudo-helper-state missing\n'
 fi
+if [ -x "$bin" ]; then
+    ver=$("$bin" version 2>/dev/null | head -n 1 || true)
+    printf 'sudo-helper-version %s\n' "$ver"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(sha256sum "$bin" 2>/dev/null | awk '{print $1}' || true)
+        printf 'sudo-helper-sha256 %s\n' "$sum"
+    fi
+fi
 if [ -e "$config" ]; then
     printf 'sudo-helper-config\n'
     cat "$config"
@@ -215,6 +226,14 @@ func parseProbeOutput(out []byte) (Installation, error) {
 		if value, ok := strings.CutPrefix(line, "sudo-helper-state "); ok {
 			status = strings.TrimSpace(value)
 		}
+		if value, ok := strings.CutPrefix(line, "sudo-helper-version "); ok {
+			ver := strings.TrimSpace(value)
+			ver = strings.TrimPrefix(ver, "sudo-helper-server ")
+			state.ServerVersion = strings.TrimSpace(ver)
+		}
+		if value, ok := strings.CutPrefix(line, "sudo-helper-sha256 "); ok {
+			state.ServerSHA256 = strings.ToLower(strings.TrimSpace(value))
+		}
 	}
 	switch status {
 	case "missing":
@@ -239,6 +258,20 @@ func parseProbeOutput(out []byte) (Installation, error) {
 	}
 	state.Clients = registration.Clients
 	return state, nil
+}
+
+// NeedsServerUpgrade reports whether an installed remote server binary differs from the local build.
+func NeedsServerUpgrade(state Installation, clientVersion, localServerSHA256 string) bool {
+	if !state.Installed {
+		return false
+	}
+	if state.ServerVersion == "" || state.ServerVersion != clientVersion {
+		return true
+	}
+	if localServerSHA256 != "" && state.ServerSHA256 != "" && !strings.EqualFold(state.ServerSHA256, localServerSHA256) {
+		return true
+	}
+	return false
 }
 
 // Keep the command sent through the login shell on a single line. In

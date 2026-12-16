@@ -52,6 +52,16 @@ func TestPrepareInitDeploymentKeepsUploadsSeparate(t *testing.T) {
 	if !strings.Contains(first.script, "${SUDO_USER:-}") {
 		t.Fatal("installer should guard SUDO_USER with :- under set -eu")
 	}
+
+	upgradeOpts := options
+	upgradeOpts.ensure = false
+	upgrade, err := prepareInitDeployment(upgradeOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(upgrade.script, "--ensure") {
+		t.Fatalf("upgrade deployment should omit --ensure, got %q", upgrade.script)
+	}
 }
 
 func TestParseProbeOutputStates(t *testing.T) {
@@ -64,12 +74,12 @@ func TestParseProbeOutputStates(t *testing.T) {
 		t.Fatalf("unexpected missing state: %+v", st)
 	}
 
-	runningOut := []byte("sudo-helper-platform Linux aarch64\nsudo-helper-state running\nsudo-helper-config\n{\"clients\":{\"default\":{\"public_key_b64\":\"abc\"}}}\n")
+	runningOut := []byte("sudo-helper-platform Linux aarch64\nsudo-helper-state running\nsudo-helper-version sudo-helper-server v0.1.1\nsudo-helper-sha256 deadbeef\nsudo-helper-config\n{\"clients\":{\"default\":{\"public_key_b64\":\"abc\"}}}\n")
 	st, err = parseProbeOutput(runningOut)
 	if err != nil {
 		t.Fatalf("running probe failed: %v", err)
 	}
-	if !st.Installed || !st.Running || st.Clients["default"].PublicKeyB64 != "abc" {
+	if !st.Installed || !st.Running || st.ServerVersion != "v0.1.1" || st.ServerSHA256 != "deadbeef" || st.Clients["default"].PublicKeyB64 != "abc" {
 		t.Fatalf("unexpected running state: %+v", st)
 	}
 
@@ -84,6 +94,59 @@ sudo-helper-config
 	}
 	if incomplete.Installed || incomplete.Running || incomplete.Clients["default"].PublicKeyB64 != "registered-public-key" {
 		t.Fatalf("incomplete setup lost the existing registration: %+v", incomplete)
+	}
+}
+
+func TestNeedsServerUpgrade(t *testing.T) {
+	cases := []struct {
+		name      string
+		state     Installation
+		clientVer string
+		localSHA  string
+		want      bool
+	}{
+		{
+			name:      "not_installed",
+			state:     Installation{Installed: false},
+			clientVer: "v0.1.1",
+			localSHA:  "abc",
+			want:      false,
+		},
+		{
+			name:      "legacy_unversioned",
+			state:     Installation{Installed: true, ServerVersion: "", ServerSHA256: "abc"},
+			clientVer: "v0.1.1",
+			localSHA:  "abc",
+			want:      true,
+		},
+		{
+			name:      "version_mismatch",
+			state:     Installation{Installed: true, ServerVersion: "v0.1.0", ServerSHA256: "abc"},
+			clientVer: "v0.1.1",
+			localSHA:  "abc",
+			want:      true,
+		},
+		{
+			name:      "same_version_hash_mismatch",
+			state:     Installation{Installed: true, ServerVersion: "v0.1.1", ServerSHA256: "old"},
+			clientVer: "v0.1.1",
+			localSHA:  "new",
+			want:      true,
+		},
+		{
+			name:      "up_to_date",
+			state:     Installation{Installed: true, ServerVersion: "v0.1.1", ServerSHA256: "ABCD"},
+			clientVer: "v0.1.1",
+			localSHA:  "abcd",
+			want:      false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := NeedsServerUpgrade(tc.state, tc.clientVer, tc.localSHA); got != tc.want {
+				t.Fatalf("NeedsServerUpgrade() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

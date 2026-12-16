@@ -50,6 +50,46 @@ Place `--stdin` before the SSH alias to pass input to the command.
 printf 'hello\n' | "$skill_dir/bin/sudo-helper" run --stdin "$ssh_host" -- /usr/bin/sha256sum
 ```
 
+## Upgrade and release deployment
+
+When updating `sudo-helper` locally—either by extracting a newer release archive into `~/.agents/skills/` or running `make build-skill && make install-skill` from a source checkout—re-run `setup` from your laptop terminal:
+
+```sh
+"$skill_dir/bin/sudo-helper" setup "$ssh_host"
+```
+
+`setup` checks the remote `/opt/sudo-helper/bin/sudo-helper-server` version and SHA-256 against the bundled server binary. When the remote binary is outdated or unversioned (and your registered key matches), `setup` automatically uploads the new server binary, stops the old daemon, preserves existing `clients` and `policy` in `config.json`, replaces the server binary, and starts the updated daemon.
+
+To verify the versions after upgrading:
+
+```sh
+"$skill_dir/bin/sudo-helper" version
+"$skill_dir/bin/sudo-helper" status "$ssh_host"
+```
+
+For packaging a release archive locally, run `make test && make package-skill` (builds `dist/sudo-helper-skill-<platform>-<arch>.tar.gz`).
+
+## Troubleshooting stale installation locks (pre-v0.1.1 upgrades)
+
+Servers older than the FD-leak fix (for example `v0.1.0`) did not set `FD_CLOEXEC` on the inherited `daemon-lock` descriptor (FD 4). If a backgrounded child process (such as `bindfs`) was started by that older server and the host has **not** rebooted since, `setup`, `up`, and `uninstall` will fail with:
+
+```text
+resource temporarily unavailable
+```
+
+To clear the stale lock on that remote host before running `setup`:
+
+1. Inspect which process still holds `/opt/sudo-helper`:
+   ```sh
+   sudo lsof /opt/sudo-helper
+   ```
+2. Either stop/unmount the listed holder (for example `sudo umount <mountpoint>` for `bindfs`) and run `sudo /opt/sudo-helper/bin/sudo-helper-server uninstall`, **or** move the locked directory aside so `setup` can create a fresh inode:
+   ```sh
+   sudo mv /opt/sudo-helper /opt/sudo-helper.locked.bak
+   ```
+   (If you moved the directory aside, remove `/opt/sudo-helper.locked.bak` after the holder exits or the host reboots.)
+3. Re-run `"$skill_dir/bin/sudo-helper" setup "$ssh_host"` from your laptop. Once upgraded, `RunDaemon` marks inherited descriptors `FD_CLOEXEC` so child processes no longer retain the installation lock.
+
 ## Uninstall the remote server
 
 ```sh

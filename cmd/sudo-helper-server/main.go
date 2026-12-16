@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yxd0379/sudo-helper/internal/server"
+	"github.com/yxd0379/sudo-helper/pkg/version"
 )
 
 func main() {
@@ -32,6 +33,8 @@ func main() {
 		cmdDown(args)
 	case "uninstall":
 		cmdUninstall(args)
+	case "version", "-v", "--version":
+		fmt.Printf("sudo-helper-server %s\n", version.Current())
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -50,7 +53,8 @@ Subcommands:
   connect     Bridge stdin/stdout to running Unix socket (unprivileged)
   status      Show running daemon status
   down        Stop running daemon (requires sudo)
-  uninstall   Remove all installed files using manifest.json (requires sudo)`)
+  uninstall   Remove all installed files using manifest.json (requires sudo)
+  version     Print server version`)
 }
 
 func cmdInstall(args []string) {
@@ -141,7 +145,12 @@ func cmdStatus(args []string) {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("running: server_id=%s pid=%d socket=%s expires_at=%s idle_until=%s\n",
+	ver := resp.Version
+	if ver == "" {
+		ver = "unknown"
+	}
+	fmt.Printf("running: version=%s server_id=%s pid=%d socket=%s expires_at=%s idle_until=%s\n",
+		ver,
 		resp.ServerID,
 		resp.PID,
 		resp.SocketPath,

@@ -2,6 +2,8 @@ DIST_DIR := dist
 PREFIX ?= $(HOME)/.agents
 UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -X github.com/yxd0379/sudo-helper/pkg/version.Version=$(VERSION)
 
 .PHONY: all build build-server build-local-client build-client build-darwin-touchid build-skill install-skill package-skill test clean
 
@@ -14,18 +16,18 @@ endif
 
 build-server:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$(DIST_DIR)/sudo-helper-server-linux-amd64" ./cmd/sudo-helper-server
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$(DIST_DIR)/sudo-helper-server-linux-arm64" ./cmd/sudo-helper-server
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/sudo-helper-server-linux-amd64" ./cmd/sudo-helper-server
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/sudo-helper-server-linux-arm64" ./cmd/sudo-helper-server
 
 build-local-client:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 go build -trimpath -o "$(DIST_DIR)/sudo-helper" ./cmd/sudo-helper
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/sudo-helper" ./cmd/sudo-helper
 
 build-client: build-local-client
 	@mkdir -p $(DIST_DIR)
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o $(DIST_DIR)/sudo-helper-darwin-arm64 ./cmd/sudo-helper
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o $(DIST_DIR)/sudo-helper-linux-amd64 ./cmd/sudo-helper
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o $(DIST_DIR)/sudo-helper-windows-amd64.exe ./cmd/sudo-helper
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/sudo-helper-darwin-arm64 ./cmd/sudo-helper
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/sudo-helper-linux-amd64 ./cmd/sudo-helper
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/sudo-helper-windows-amd64.exe ./cmd/sudo-helper
 
 build-darwin-touchid:
 	@mkdir -p "$(DIST_DIR)"

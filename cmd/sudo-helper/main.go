@@ -15,6 +15,7 @@ import (
 	"github.com/yxd0379/sudo-helper/internal/client/signer"
 	"github.com/yxd0379/sudo-helper/pkg/crypto"
 	"github.com/yxd0379/sudo-helper/pkg/protocol"
+	"github.com/yxd0379/sudo-helper/pkg/version"
 )
 
 func main() {
@@ -38,6 +39,8 @@ func main() {
 		cmdRun(args)
 	case "status":
 		cmdStatus(args)
+	case "version", "-v", "--version":
+		fmt.Printf("sudo-helper %s\n", version.Current())
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -56,7 +59,8 @@ Subcommands:
   setup          Ensure a server is installed, paired and running
   init-command   Print a deployment command using an existing local key
   run            Request signed privileged execution on a remote host
-  status         Check if sudo-helper-server is running on a remote host`)
+  status         Check if sudo-helper-server is running on a remote host
+  version        Print client version`)
 }
 
 func cmdKeygen(args []string) {
@@ -204,8 +208,40 @@ func setup(ctx context.Context, host, keyID string, ttl time.Duration) error {
 		case pub == "" || state.Clients[keyID].PublicKeyB64 != pub:
 			return fmt.Errorf("the server is installed on %s, but its registration for key %q does not match this computer (pass --key-id if using another key)", host, keyID)
 		}
+		if state.Installed {
+			localVer := version.Current()
+			serverBin, binErr := client.BundledServerBinary(state.Platform)
+			if binErr == nil {
+				localSum, sumErr := client.FileSHA256(serverBin)
+				if sumErr == nil && client.NeedsServerUpgrade(state, localVer, localSum) {
+					fromVer := state.ServerVersion
+					if fromVer == "" {
+						fromVer = "unversioned"
+					}
+					fmt.Fprintf(os.Stderr, "Updating sudo-helper-server on %s (%s -> %s)…\n", host, fromVer, localVer)
+					return client.Deploy(ctx, client.InitCommandOptions{
+						Host:          host,
+						ServerBinPath: serverBin,
+						KeyID:         keyID,
+						PublicKeyB64:  pub,
+						TTL:           ttl.String(),
+						Upgrade:       true,
+					})
+				}
+			} else if state.ServerVersion != localVer {
+				fromVer := state.ServerVersion
+				if fromVer == "" {
+					fromVer = "unversioned"
+				}
+				fmt.Fprintf(os.Stderr, "Warning: remote sudo-helper-server version (%s) differs from client (%s), but no bundled server binary was found (%v)\n", fromVer, localVer, binErr)
+			}
+		}
 		if state.Running {
-			fmt.Printf("sudo-helper-server is already running on %s\n", host)
+			ver := state.ServerVersion
+			if ver == "" {
+				ver = "unknown"
+			}
+			fmt.Printf("sudo-helper-server is already running on %s (version=%s)\n", host, ver)
 			return nil
 		}
 		if state.Installed {
@@ -325,7 +361,12 @@ func cmdStatus(args []string) {
 		printSetupHint(err, host, *remoteBin, "default")
 		os.Exit(1)
 	}
-	fmt.Printf("running: server_id=%s pid=%d socket=%s expires_at=%s idle_until=%s\n",
+	ver := resp.Version
+	if ver == "" {
+		ver = "unknown"
+	}
+	fmt.Printf("running: version=%s server_id=%s pid=%d socket=%s expires_at=%s idle_until=%s\n",
+		ver,
 		resp.ServerID,
 		resp.PID,
 		resp.SocketPath,
